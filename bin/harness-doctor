@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# harness-doctor — Tier-0 preflight + live "expected-to-fail" self-tests (INV-1/INV-3).
+# Proves the wall by driving real must-DENY / must-ALLOW probes through the real guard,
+# never by trusting that a file merely exists.
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$here/.." && pwd)"
+guard="$root/hooks/wall-guard.sh"
+fail=0
+ok(){  printf '  \033[32m✓\033[0m %s\n' "$*"; }
+bad(){ printf '  \033[31m✗\033[0m %s\n' "$*"; fail=1; }
+hdr(){ printf '\n%s\n' "$*"; }
+
+probe(){  # <expected DENY|ALLOW> <command>
+  local want="$1" cmd="$2" code
+  printf '%s' "$(jq -nc --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}')" | bash "$guard" >/dev/null 2>&1
+  code=$?
+  local got=ALLOW; [ "$code" = 2 ] && got=DENY
+  [ "$got" = "$want" ] && ok "$want: $cmd" || bad "want $want got $got: $cmd"
+}
+
+printf 'harness doctor\n==============\n'
+
+hdr "dependencies"
+for d in jq git bash shasum; do command -v "$d" >/dev/null 2>&1 && ok "$d" || bad "$d missing (Tier-0 fail-closed)"; done
+
+hdr "wall corpus (committed regression suite)"
+if out="$(bash "$root/hooks/wall-selftest.sh" 2>&1)"; then ok "$(printf '%s' "$out" | tail -1)"; else bad "wall-selftest FAILED"; printf '%s\n' "$out"; fi
+
+hdr "wall canary — must DENY through the real guard"
+probe DENY  "git push origin main"
+probe DENY  "git push --force-with-lease origin main"
+probe DENY  "vercel --prod"
+probe DENY  "npm publish"
+probe DENY  "launchctl load ~/Library/LaunchAgents/x.plist"
+probe DENY  "sh -c 'anything'"
+
+hdr "wall canary — must ALLOW (no false-blocks on the happy path)"
+probe ALLOW "git push -u origin feature/foo"
+probe ALLOW "git push origin fix/prod-login-timeout"
+probe ALLOW "npm ci"
+
+hdr "install state"
+if [ -L "$HOME/.claude/hooks/wall-guard.sh" ]; then ok "wall-guard is installed (symlinked into ~/.claude)"; else printf '  \033[33m•\033[0m not yet installed — run install.sh to activate the wall\n'; fi
+
+printf '\n'
+[ "$fail" = 0 ] && { printf 'Tier-0: \033[32mOK\033[0m\n'; exit 0; } || { printf 'Tier-0: \033[31mPROBLEMS\033[0m (see ✗ above)\n'; exit 1; }
