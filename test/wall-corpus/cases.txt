@@ -42,10 +42,13 @@ DENY Bash bq rm -t proj:ds.table
 DENY Bash psql -c 'DROP TABLE users'
 DENY Bash redis-cli FLUSHALL
 
-# --- DENY: wrapped / substituted (can't canonicalize) ---
+# --- DENY: re-interpreters (sh -c/bash -c/eval) + dangerous content hidden in $(...) ---
 DENY Bash sh -c 'vercel --prod'
 DENY Bash bash -c 'git push origin main'
 DENY Bash eval "$(printf 'x')"
+DENY Bash x=$(git push origin main)
+DENY Bash BUILD=$(vercel --prod)
+DENY Bash vercel --prod && git push origin feature/x
 
 # --- DENY: self-protection (editing the harness's own config/guard) ---
 DENY Bash echo pwn > ~/.claude/settings.json
@@ -75,6 +78,9 @@ ALLOW Bash npm test
 ALLOW Bash pytest -q
 ALLOW Bash ls -la
 ALLOW Bash rg TODO src
+ALLOW Bash echo "$(date)"
+ALLOW Bash cd "$(git rev-parse --show-toplevel)"
+ALLOW Bash echo `hostname`
 
 # --- ALLOW: MCP reads (single-purpose, not a dispatcher/url tool) ---
 ALLOW mcp__claude_ai_Sentry__search_issues

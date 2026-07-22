@@ -49,6 +49,7 @@ check_git_push() {   # echoes a deny reason, or nothing to allow
     if [ "$seen_remote" = 0 ]; then seen_remote=1; continue; fi   # remote or URL
     dst="${tok#*:}"; case "$tok" in *:*) : ;; *) dst="$tok" ;; esac
     dst="${dst#+}"; dst="${dst#refs/heads/}"
+    dst="${dst%%[!A-Za-z0-9._/-]*}"   # trim trailing shell metachars: main) main' main;
     if is_protected "$dst"; then echo "push to protected ref '$dst' is human-only"; return; fi
   done
   echo ""   # feature-branch push -> allow (server-side rules are the backstop for bare pushes)
@@ -76,15 +77,20 @@ cmd="$(get '.tool_input.command // empty')"
 [ -n "$cmd" ] || allow
 low="$(printf '%s' "$cmd" | tr 'A-Z' 'a-z')"
 
-# nested interpreter / command substitution -> cannot canonicalize -> fail-closed
+# Re-interpreters (sh -c / bash -c / eval) can quote-hide a denied command, so they stay
+# denied — run the inner command directly. Plain command substitution $(...) / backticks are
+# common and benign for a fallible agent; the dangerous-pattern checks below still scan the
+# WHOLE command (incl. inside $(...)), and git-push targets are trimmed of shell metachars so
+# a hidden `x=$(git push origin main)` is still caught.
 case "$cmd" in
-  *'sh -c'*|*'bash -c'*|*'zsh -c'*|*'eval '*|*'$('*|*'`'*)
-    deny "wrapped/substituted command can't be canonicalized (fail-closed)" ;;
+  *'sh -c'*|*'bash -c'*|*'zsh -c'*|*'eval '*)
+    deny "re-interpreted command (sh -c / bash -c / eval) can hide a denied command — run it directly." ;;
 esac
 
-# git push (targeting resolved above)
+# git push (targeting resolved above). Fall through on allow so a dangerous command in the
+# same compound line (e.g. `vercel --prod && git push origin feat`) is still caught below.
 case "$cmd" in
-  *'git push'*) r="$(check_git_push "$cmd")"; [ -n "$r" ] && deny "$r"; allow ;;
+  *'git push'*) r="$(check_git_push "$cmd")"; [ -n "$r" ] && deny "$r" ;;
 esac
 
 # PR / merge — the human handoff boundary
