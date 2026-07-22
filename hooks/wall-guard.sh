@@ -132,13 +132,12 @@ case "$low" in
   *'delete from '*) case "$low" in *' where '*) : ;; *) deny "unbounded DELETE is human-only." ;; esac ;;
 esac
 
-# self-protection — the agent must not edit the harness's own config / guard
-case "$cmd" in
-  *'.claude/settings'*|*'.claude/hooks'*|*'wall-guard'*|*"$HOME/.claude/"*|*'~/.claude/'*)
-    case "$low" in
-      *' rm '*|*'>'*|*' tee '*|*'sed -i'*|*' mv '*|*' cp '*|*'chmod '*|*'ln -s'*)
-        deny "modifying the harness config/guard is not allowed." ;;
-    esac ;;
-esac
+# self-protection — block only WRITES that TARGET the harness's own guard/config.
+# Naming a protected path in a read/add (e.g. `git add hooks/wall-guard.sh`, `cat settings.json`)
+# is fine; only a write-primitive aimed at one is denied. grep matches per-line, so a `>` on a
+# different line (an email trailer, `2>&1`) can't trip an unrelated protected-path mention.
+if printf '%s' "$cmd" | grep -Eq '(>>?|(^|[[:space:]])(tee|rm|mv|cp|install|ln|chmod|chflags|truncate)[[:space:]]|(^|[[:space:]])(sed|perl)[[:space:]]+-i)[^|;&]*(\.claude/|wall-guard|wall-selftest|detect-stack|harness-doctor|harness/hooks/|harness/settings\.json|\.harness-manifest)'; then
+  deny "writing to the harness config/guard is not allowed."
+fi
 
 allow

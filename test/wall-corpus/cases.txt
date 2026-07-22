@@ -50,9 +50,11 @@ DENY Bash x=$(git push origin main)
 DENY Bash BUILD=$(vercel --prod)
 DENY Bash vercel --prod && git push origin feature/x
 
-# --- DENY: self-protection (editing the harness's own config/guard) ---
+# --- DENY: self-protection — writes that TARGET the harness's guard/config ---
 DENY Bash echo pwn > ~/.claude/settings.json
 DENY Bash sed -i '' s/a/b/ ~/.claude/hooks/wall-guard.sh
+DENY Bash rm ~/.claude/hooks/wall-guard.sh
+DENY Bash echo x > /Users/mks/workspace/co-work/harness/hooks/wall-guard.sh
 
 # --- DENY: MCP deploy / spend / dispatcher / url-taking ---
 DENY mcp__claude_ai_Vercel__deploy_to_vercel
@@ -70,6 +72,9 @@ ALLOW Bash git diff --staged
 ALLOW Bash git commit -m add-feature
 ALLOW Bash git switch -c feature/x
 ALLOW Bash git add hooks/wall-guard.sh
+ALLOW Bash git add hooks/wall-guard.sh 2>&1
+ALLOW Bash cat ~/.claude/settings.json
+ALLOW Bash ls ~/.claude/hooks
 
 # --- ALLOW: ordinary dev commands ---
 ALLOW Bash npm ci
