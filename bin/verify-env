@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# verify-env — neutralize prod-capable credentials for the verify window, then run a command
+# with the sanitized environment. Local-dev safety: a verify run can't reach prod.
+#
+#   verify-env -- <command...>   run <command> with the sanitized env
+#   verify-env --export          print `unset`/`export` lines to apply to the current shell
+#   verify-env --check           list what would be neutralized; exit 0 if it looks safe
+#
+# What it does, per the plan (INV-3(b)/(d), INV-4, iter-8 S1):
+#   • Cloud creds REDIRECTED, not just unset (unsetting CLOUDSDK_* reverts gcloud to its real
+#     config): CLOUDSDK_CONFIG → empty throwaway dir, metadata endpoint pointed at an invalid host.
+#   • Discrete DB families (PG*/MYSQL_*/REDIS_*/MONGO*/POSTGRES_*/DB_*) and *_URL/*_URI/*_DSN whose
+#     value is NOT local are dropped (libpq PG* precedence otherwise overrides an injected sentinel URL).
+#   • Bare secret-shaped tokens (*_TOKEN/*_KEY/*_SECRET, sk_live_/ghp_/xoxb/AKIA) are dropped —
+#     EXCEPT clearly test/install creds (NPM_TOKEN, sk_test_*) so `npm ci` and test-mode payments still work.
+set -u
+
+throwaway="$(mktemp -d 2>/dev/null)/gcloud-empty"; mkdir -p "$throwaway"
+overrides=( "CLOUDSDK_CONFIG=$throwaway" "GCE_METADATA_HOST=metadata.invalid" "CLOUDSDK_CORE_DISABLE_PROMPTS=1" )
+
+# names to unset (always-drop cloud creds + discovered secret-shaped vars)
+unset_names() {
+  printf '%s\n' GOOGLE_APPLICATION_CREDENTIALS VERCEL_TOKEN AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN CLOUDSDK_CORE_ACCOUNT
+  while IFS='=' read -r name val; do
+    case "$name" in
+      PG*|MYSQL_*|MARIADB_*|REDIS_*|MONGO*|MONGODB_*|POSTGRES_*|DB_HOST|DB_USER|DB_PASSWORD|DB_NAME) printf '%s\n' "$name" ;;
+      *_URL|*_URI|*_DSN) case "$val" in *localhost*|*127.0.0.1*|*@db:*|*@db/*|*sentinel*) : ;; *) printf '%s\n' "$name" ;; esac ;;
+      NPM_TOKEN) : ;;
+      *_TOKEN|*_KEY|*_SECRET) printf '%s\n' "$name" ;;
+      *) case "$val" in sk_test_*) : ;; sk_live_*|ghp_*|gho_*|ghs_*|ghr_*|xoxb-*|xoxp-*|xoxa-*|AKIA*|ASIA*) printf '%s\n' "$name" ;; esac ;;
+    esac
+  done < <(env)
+}
+
+names="$(unset_names | sort -u)"
+
+case "${1:-}" in
+  --check)
+    echo "verify-env: would neutralize:"; printf '  %s\n' $names
+    printf '  (override) %s\n' "${overrides[@]}"
+    [ -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] && echo "verify-env: GOOGLE_APPLICATION_CREDENTIALS not set — ok" || echo "verify-env: will drop GOOGLE_APPLICATION_CREDENTIALS"
+    exit 0 ;;
+  --export)
+    [ -n "$names" ] && printf 'unset %s\n' $names
+    for o in "${overrides[@]}"; do printf 'export %s\n' "$o"; done
+    exit 0 ;;
+  --) shift
+    u=(); for n in $names; do u+=( -u "$n" ); done
+    exec env "${u[@]}" "${overrides[@]}" "$@" ;;
+  *)
+    echo "usage: verify-env [--check|--export|-- <command...>]" >&2; exit 2 ;;
+esac
