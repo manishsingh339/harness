@@ -38,6 +38,10 @@ if [ -f "$s" ]; then
     | .hooks = ( (.hooks // {}) as $ch | ($x.hooks // {}) as $xh
                  | reduce ($xh | keys[]) as $k ($ch; .[$k] = ((.[$k] // []) + $xh[$k])) )
   ')"
+  if [ -z "$merged" ] || ! printf '%s' "$merged" | jq -e . >/dev/null 2>&1; then
+    echo "ABORT: settings merge produced invalid JSON — your settings.json is unchanged (backup kept)." >&2
+    exit 1
+  fi
   printf '%s\n' "$merged" > "$s"
   echo "  ✓ merged settings (backup: $(ls -t "$s".harness-bak.* | head -1))"
 else
