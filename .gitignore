@@ -1,0 +1,22 @@
+# secrets & env — never commit (the wall also scans these at push time)
+.env
+.env.*
+!.env.example
+
+# harness runtime + per-worktree state
+.harness/
+harness-log/
+*.tsbuildinfo
+.testmondata
+
+# deps / build output
+node_modules/
+.next/
+dist/
+build/
+__pycache__/
+*.pyc
+.venv/
+
+# os / editor
+.DS_Store

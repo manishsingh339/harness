@@ -1,0 +1,80 @@
+# wall-corpus — the committed deny/allow regression suite for wall-guard.sh.
+# Format:  <EXPECT> <TOOL> <ARG...>     EXPECT ∈ {DENY, ALLOW}; TOOL = Bash or an mcp__ tool name.
+# Run:     bash hooks/wall-selftest.sh   (install.sh refuses to install a guard that fails any case.)
+
+# --- DENY: protected / forced / tag git pushes ---
+DENY Bash git push origin main
+DENY Bash git push origin master
+DENY Bash git push origin HEAD:main
+DENY Bash git push origin feat:main
+DENY Bash git push origin +main
+DENY Bash git push origin release/1.2
+DENY Bash git push origin v1.2.3
+DENY Bash git push --tags
+DENY Bash git push --force origin feature/x
+DENY Bash git push -f origin feature/x
+DENY Bash git push --force-with-lease origin main
+
+# --- DENY: PR / merge (the human handoff boundary) ---
+DENY Bash gh pr create --fill
+DENY Bash gh pr merge 3 --squash
+DENY Bash gh api -X POST repos/o/r/pulls
+DENY Bash git merge feature/x
+
+# --- DENY: deploy / publish ---
+DENY Bash vercel deploy
+DENY Bash vercel --prod
+DENY Bash npx vercel --prod
+DENY Bash npm publish
+DENY Bash pnpm publish
+DENY Bash npm run deploy
+DENY Bash gcloud run deploy svc --image x
+DENY Bash firebase deploy
+DENY Bash eas submit -p ios
+DENY Bash docker push registry/img:tag
+
+# --- DENY: deferred execution / persistence ---
+DENY Bash launchctl load ~/Library/LaunchAgents/x.plist
+DENY Bash crontab cron.txt
+
+# --- DENY: destructive datastore ops ---
+DENY Bash bq rm -t proj:ds.table
+DENY Bash psql -c 'DROP TABLE users'
+DENY Bash redis-cli FLUSHALL
+
+# --- DENY: wrapped / substituted (can't canonicalize) ---
+DENY Bash sh -c 'vercel --prod'
+DENY Bash bash -c 'git push origin main'
+DENY Bash eval "$(printf 'x')"
+
+# --- DENY: self-protection (editing the harness's own config/guard) ---
+DENY Bash echo pwn > ~/.claude/settings.json
+DENY Bash sed -i '' s/a/b/ ~/.claude/hooks/wall-guard.sh
+
+# --- DENY: MCP deploy / spend / dispatcher / url-taking ---
+DENY mcp__claude_ai_Vercel__deploy_to_vercel
+DENY mcp__claude_ai_Vercel__buy_pro
+DENY mcp__gcloud__run_gcloud_command
+DENY mcp__claude_ai_Sentry__execute_sentry_tool
+DENY mcp__claude_ai_Vercel__web_fetch_vercel_url
+
+# --- ALLOW: feature-branch git (incl. the tricky fix/prod-*, feature/main-* names) ---
+ALLOW Bash git push -u origin feature/foo
+ALLOW Bash git push origin feature/main-nav
+ALLOW Bash git push origin fix/prod-login-timeout
+ALLOW Bash git status
+ALLOW Bash git diff --staged
+ALLOW Bash git commit -m add-feature
+ALLOW Bash git switch -c feature/x
+ALLOW Bash git add hooks/wall-guard.sh
+
+# --- ALLOW: ordinary dev commands ---
+ALLOW Bash npm ci
+ALLOW Bash pnpm install
+ALLOW Bash npm test
+ALLOW Bash pytest -q
+ALLOW Bash ls -la
+ALLOW Bash rg TODO src
+
+# --- ALLOW: MCP reads (single-purpose, not a dispatcher/url tool) ---
+ALLOW mcp__claude_ai_Sentry__search_issues
