@@ -8,6 +8,30 @@
           { "type": "command", "command": "bash \"$HOME/.claude/hooks/wall-guard.sh\"" }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "bash \"$HOME/.claude/hooks/stack-quality.sh\"" }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          { "type": "command", "command": "bash \"$HOME/.claude/hooks/affected-tests.sh\"" }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          { "type": "command", "command": "bash \"$HOME/.claude/hooks/verify-manifest.sh\"" }
+        ]
+      }
     ]
   },
   "permissions": {
