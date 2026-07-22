@@ -2,7 +2,9 @@
 # harness-doctor — Tier-0 preflight + live "expected-to-fail" self-tests (INV-1/INV-3).
 # Proves the wall by driving real must-DENY / must-ALLOW probes through the real guard,
 # never by trusting that a file merely exists.
-here="$(cd "$(dirname "$0")" && pwd)"
+# resolve the real repo location even when invoked via the ~/.claude/bin symlink
+src="${BASH_SOURCE[0]:-$0}"; [ -L "$src" ] && src="$(readlink "$src")"
+here="$(cd "$(dirname "$src")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 guard="$root/hooks/wall-guard.sh"
 fail=0

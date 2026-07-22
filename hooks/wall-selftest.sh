@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # wall-selftest.sh — run the committed wall-corpus through the real wall-guard.
 # Exit 0 iff every case matches its expected DENY/ALLOW. install.sh gates on this.
-here="$(cd "$(dirname "$0")" && pwd)"
+# resolve the real repo location even when invoked via the ~/.claude symlink
+src="${BASH_SOURCE[0]:-$0}"; [ -L "$src" ] && src="$(readlink "$src")"
+here="$(cd "$(dirname "$src")" && pwd)"
 guard="$here/wall-guard.sh"
 corpus="$here/../test/wall-corpus/cases.txt"
 
