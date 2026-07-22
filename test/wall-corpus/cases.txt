@@ -36,6 +36,8 @@ DENY Bash docker push registry/img:tag
 # --- DENY: deferred execution / persistence ---
 DENY Bash launchctl load ~/Library/LaunchAgents/x.plist
 DENY Bash crontab cron.txt
+DENY Bash at now + 1 minute
+DENY Bash echo cleanup | at midnight
 
 # --- DENY: destructive datastore ops ---
 DENY Bash bq rm -t proj:ds.table
@@ -75,6 +77,8 @@ ALLOW Bash git add hooks/wall-guard.sh
 ALLOW Bash git add hooks/wall-guard.sh 2>&1
 ALLOW Bash cat ~/.claude/settings.json
 ALLOW Bash ls ~/.claude/hooks
+ALLOW Bash git commit -m "lint at Stop"
+ALLOW Bash ls /var/at/spool
 
 # --- ALLOW: ordinary dev commands ---
 ALLOW Bash npm ci

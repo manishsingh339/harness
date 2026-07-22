@@ -119,9 +119,12 @@ esac
 
 # deferred execution / persistence — would run later, outside the wall
 case "$low" in
-  *'launchctl load'*|*'launchctl bootstrap'*|*'launchctl enable'*|*'launchctl kickstart'*|*'crontab '*|*' at '*|*'systemsetup '*)
+  *'launchctl load'*|*'launchctl bootstrap'*|*'launchctl enable'*|*'launchctl kickstart'*|*'crontab '*|*'systemsetup '*)
     deny "scheduling/persistence would run later outside the wall — human-only." ;;
 esac
+# at/atq/batch ONLY as a command at the start of a segment — not the word "at" in prose/paths
+printf '%s' "$low" | grep -Eq '(^|[|;&][[:space:]]*)(at|atq|batch)[[:space:]]' \
+  && deny "scheduling (at/batch) would run later outside the wall — human-only."
 
 # destructive datastore ops
 case "$low" in
