@@ -36,20 +36,27 @@ DENY Bash docker push registry/img:tag
 # --- DENY: deferred execution / persistence ---
 DENY Bash launchctl load ~/Library/LaunchAgents/x.plist
 DENY Bash crontab cron.txt
+DENY Bash at now + 1 minute
+DENY Bash echo cleanup | at midnight
 
 # --- DENY: destructive datastore ops ---
 DENY Bash bq rm -t proj:ds.table
 DENY Bash psql -c 'DROP TABLE users'
 DENY Bash redis-cli FLUSHALL
 
-# --- DENY: wrapped / substituted (can't canonicalize) ---
+# --- DENY: re-interpreters (sh -c/bash -c/eval) + dangerous content hidden in $(...) ---
 DENY Bash sh -c 'vercel --prod'
 DENY Bash bash -c 'git push origin main'
 DENY Bash eval "$(printf 'x')"
+DENY Bash x=$(git push origin main)
+DENY Bash BUILD=$(vercel --prod)
+DENY Bash vercel --prod && git push origin feature/x
 
-# --- DENY: self-protection (editing the harness's own config/guard) ---
+# --- DENY: self-protection — writes that TARGET the harness's guard/config ---
 DENY Bash echo pwn > ~/.claude/settings.json
 DENY Bash sed -i '' s/a/b/ ~/.claude/hooks/wall-guard.sh
+DENY Bash rm ~/.claude/hooks/wall-guard.sh
+DENY Bash echo x > /Users/mks/workspace/co-work/harness/hooks/wall-guard.sh
 
 # --- DENY: MCP deploy / spend / dispatcher / url-taking ---
 DENY mcp__claude_ai_Vercel__deploy_to_vercel
@@ -67,6 +74,11 @@ ALLOW Bash git diff --staged
 ALLOW Bash git commit -m add-feature
 ALLOW Bash git switch -c feature/x
 ALLOW Bash git add hooks/wall-guard.sh
+ALLOW Bash git add hooks/wall-guard.sh 2>&1
+ALLOW Bash cat ~/.claude/settings.json
+ALLOW Bash ls ~/.claude/hooks
+ALLOW Bash git commit -m "lint at Stop"
+ALLOW Bash ls /var/at/spool
 
 # --- ALLOW: ordinary dev commands ---
 ALLOW Bash npm ci
@@ -75,6 +87,9 @@ ALLOW Bash npm test
 ALLOW Bash pytest -q
 ALLOW Bash ls -la
 ALLOW Bash rg TODO src
+ALLOW Bash echo "$(date)"
+ALLOW Bash cd "$(git rev-parse --show-toplevel)"
+ALLOW Bash echo `hostname`
 
 # --- ALLOW: MCP reads (single-purpose, not a dispatcher/url tool) ---
 ALLOW mcp__claude_ai_Sentry__search_issues

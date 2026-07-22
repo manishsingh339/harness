@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# harness-abort — deterministic recovery. Reset the working tree to the last-green checkpoint
+# (tag harness-green-*, if any; else HEAD), preserving .env files, and tear down an ephemeral
+# verify DB if one is up. Refuses to run on a protected branch.
+set -u
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "harness-abort: not in a git repo"; exit 1; }
+cd "$root" || exit 1
+branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+case "$branch" in
+  main|master|release/*|prod|prod-*|prod/*) echo "harness-abort: refusing on protected branch '$branch'"; exit 1 ;;
+esac
+
+echo "harness-abort on '$branch'"
+tmp="$(mktemp -d)"
+find . -maxdepth 2 -name '.env*' -not -path './.git/*' -exec cp -p {} "$tmp/" \; 2>/dev/null
+
+green="$(git for-each-ref --sort=-creatordate --format='%(refname:short)' 'refs/tags/harness-green-*' 2>/dev/null | head -1)"
+if [ -n "$green" ]; then echo "  → last-green: $green"; git reset --hard "$green"
+else echo "  → no green checkpoint; resetting to HEAD"; git reset --hard HEAD; fi
+
+git clean -fd -e '.env*' >/dev/null 2>&1
+cp -p "$tmp"/.env* . 2>/dev/null || true
+rm -rf "$tmp"
+
+if [ -f verify/docker-compose.yml ] && command -v docker >/dev/null 2>&1; then
+  docker compose -f verify/docker-compose.yml down -v >/dev/null 2>&1 && echo "  → tore down ephemeral verify DB"
+fi
+echo "harness-abort: done (working tree restored, .env preserved)."

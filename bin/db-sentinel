@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# db-sentinel — prove a datastore is a disposable/ephemeral TEST instance before any destructive
+# op (reset / migrate-down). Fail-closed: refuse unless ALL hold — (1) a `__harness_ephemeral`
+# marker is present, (2) the host is on the ephemeral allowlist, (3) the URL is not the prod URL.
+# Because prod will never carry the marker, a mis-set DATABASE_URL can't wipe prod.
+#
+#   db-sentinel plant <url>                     # write the marker (run once on the test DB)
+#   db-sentinel check <url>                     # exit 0 iff provably ephemeral, else 1 (refuse)
+#   db-sentinel guard <url> -- <destructive...> # run the command ONLY if check passes
+#
+# Backends: sqlite3 (default / self-testable), postgres (psql), mongo (mongosh).
+# Config: PROD_DATABASE_URL, HARNESS_PROD_URLS, HARNESS_EPHEMERAL_HOSTS (space-separated).
+set -u
+
+url_host() { local u="$1"; u="${u#*://}"; u="${u#*@}"; u="${u%%/*}"; u="${u%%\?*}"; u="${u%%:*}"; printf '%s' "$u"; }
+
+backend_of() { case "$1" in
+    postgres://*|postgresql://*) echo pg ;;
+    mongodb://*|mongodb+srv://*) echo mongo ;;
+    sqlite:*|file:*) echo sqlite ;;
+    *://*) echo other ;;
+    *) echo sqlite ;;
+  esac; }
+
+sqlite_file() { local u="$1"; u="${u#sqlite:}"; u="${u#file:}"; u="${u#//}"; printf '%s' "$u"; }
+
+is_ephemeral_host() {
+  case "$1" in local|localhost|127.0.0.1|::1|db|*.local|*.localhost) return 0 ;; esac
+  for h in ${HARNESS_EPHEMERAL_HOSTS:-}; do [ "$1" = "$h" ] && return 0; done
+  return 1
+}
+
+marker_present() { # <backend> <url>
+  case "$1" in
+    sqlite) local f; f="$(sqlite_file "$2")"; [ -f "$f" ] || return 1
+      [ "$(sqlite3 "$f" "SELECT 1 FROM __harness_ephemeral LIMIT 1;" 2>/dev/null)" = "1" ] ;;
+    pg)   command -v psql   >/dev/null 2>&1 && [ "$(psql "$2" -tAc "SELECT 1 FROM __harness_ephemeral LIMIT 1;" 2>/dev/null)" = "1" ] ;;
+    mongo) command -v mongosh >/dev/null 2>&1 && mongosh "$2" --quiet --eval 'db.__harness_ephemeral.findOne()!==null' 2>/dev/null | grep -q true ;;
+    *) return 1 ;;
+  esac
+}
+
+plant() { local b; b="$(backend_of "$1")"
+  case "$b" in
+    sqlite) local f; f="$(sqlite_file "$1")"; sqlite3 "$f" "CREATE TABLE IF NOT EXISTS __harness_ephemeral(run TEXT); INSERT INTO __harness_ephemeral(run) VALUES('$(date +%s)-$$');" ;;
+    pg)   psql "$1" -c "CREATE TABLE IF NOT EXISTS __harness_ephemeral(run text); INSERT INTO __harness_ephemeral(run) VALUES('$(date +%s)-$$');" ;;
+    mongo) mongosh "$1" --quiet --eval 'db.__harness_ephemeral.insertOne({run:new Date()})' ;;
+    *) echo "db-sentinel: unsupported backend for plant" >&2; return 1 ;;
+  esac
+  echo "db-sentinel: planted marker on $1"
+}
+
+check() { local url="$1" b host
+  if [ -n "${PROD_DATABASE_URL:-}" ] && [ "$url" = "$PROD_DATABASE_URL" ]; then echo "db-sentinel: REFUSE — matches PROD_DATABASE_URL" >&2; return 1; fi
+  for p in ${HARNESS_PROD_URLS:-}; do [ "$url" = "$p" ] && { echo "db-sentinel: REFUSE — a known prod URL" >&2; return 1; }; done
+  b="$(backend_of "$url")"
+  if [ "$b" = sqlite ]; then host=local; else host="$(url_host "$url")"; fi
+  is_ephemeral_host "$host" || { echo "db-sentinel: REFUSE — host '$host' not on the ephemeral allowlist" >&2; return 1; }
+  marker_present "$b" "$url" || { echo "db-sentinel: REFUSE — no __harness_ephemeral marker (not a proven test DB)" >&2; return 1; }
+  echo "db-sentinel: OK — proven ephemeral ($b @ $host)"; return 0
+}
+
+cmd="${1:-}"; shift 2>/dev/null || true
+case "$cmd" in
+  plant) plant "$1" ;;
+  check) check "$1" ;;
+  guard) url="$1"; shift; [ "${1:-}" = "--" ] && shift
+         check "$url" && exec "$@" || { echo "db-sentinel: destructive op BLOCKED" >&2; exit 1; } ;;
+  *) echo "usage: db-sentinel {plant|check|guard} <url> [-- <cmd>]" >&2; exit 2 ;;
+esac

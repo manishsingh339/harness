@@ -1,0 +1,22 @@
+# Disposable test datastore for the Verify step.
+# Copy to your repo as verify/docker-compose.yml. The harness plants `db-sentinel` here so it
+# can PROVE the DB is not prod before any destructive migration/seed.
+#
+#   docker compose -f verify/docker-compose.yml up -d
+#   db-sentinel plant "postgres://test:test@localhost:55432/app_test"
+#   # ... run verify ...
+#   docker compose -f verify/docker-compose.yml down -v
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: app_test
+    ports: ["55432:5432"]          # non-default port: won't clash with a local prod Postgres
+    tmpfs: ["/var/lib/postgresql/data"]   # data lives in RAM — gone on teardown, never persisted
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U test -d app_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20

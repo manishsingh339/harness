@@ -36,7 +36,7 @@ if [ -f "$s" ]; then
     | .permissions.allow = (((.permissions.allow // []) + ($x.permissions.allow // [])) | unique)
     | .permissions.deny  = (((.permissions.deny  // []) + ($x.permissions.deny  // [])) | unique)
     | .hooks = ( (.hooks // {}) as $ch | ($x.hooks // {}) as $xh
-                 | reduce ($xh | keys[]) as $k ($ch; .[$k] = ((.[$k] // []) + $xh[$k])) )
+                 | reduce ($xh | keys[]) as $k ($ch; .[$k] = (((.[$k] // []) + $xh[$k]) | unique)) )
   ')"
   if [ -z "$merged" ] || ! printf '%s' "$merged" | jq -e . >/dev/null 2>&1; then
     echo "ABORT: settings merge produced invalid JSON — your settings.json is unchanged (backup kept)." >&2

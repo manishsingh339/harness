@@ -49,6 +49,7 @@ check_git_push() {   # echoes a deny reason, or nothing to allow
     if [ "$seen_remote" = 0 ]; then seen_remote=1; continue; fi   # remote or URL
     dst="${tok#*:}"; case "$tok" in *:*) : ;; *) dst="$tok" ;; esac
     dst="${dst#+}"; dst="${dst#refs/heads/}"
+    dst="${dst%%[!A-Za-z0-9._/-]*}"   # trim trailing shell metachars: main) main' main;
     if is_protected "$dst"; then echo "push to protected ref '$dst' is human-only"; return; fi
   done
   echo ""   # feature-branch push -> allow (server-side rules are the backstop for bare pushes)
@@ -76,15 +77,20 @@ cmd="$(get '.tool_input.command // empty')"
 [ -n "$cmd" ] || allow
 low="$(printf '%s' "$cmd" | tr 'A-Z' 'a-z')"
 
-# nested interpreter / command substitution -> cannot canonicalize -> fail-closed
+# Re-interpreters (sh -c / bash -c / eval) can quote-hide a denied command, so they stay
+# denied — run the inner command directly. Plain command substitution $(...) / backticks are
+# common and benign for a fallible agent; the dangerous-pattern checks below still scan the
+# WHOLE command (incl. inside $(...)), and git-push targets are trimmed of shell metachars so
+# a hidden `x=$(git push origin main)` is still caught.
 case "$cmd" in
-  *'sh -c'*|*'bash -c'*|*'zsh -c'*|*'eval '*|*'$('*|*'`'*)
-    deny "wrapped/substituted command can't be canonicalized (fail-closed)" ;;
+  *'sh -c'*|*'bash -c'*|*'zsh -c'*|*'eval '*)
+    deny "re-interpreted command (sh -c / bash -c / eval) can hide a denied command — run it directly." ;;
 esac
 
-# git push (targeting resolved above)
+# git push (targeting resolved above). Fall through on allow so a dangerous command in the
+# same compound line (e.g. `vercel --prod && git push origin feat`) is still caught below.
 case "$cmd" in
-  *'git push'*) r="$(check_git_push "$cmd")"; [ -n "$r" ] && deny "$r"; allow ;;
+  *'git push'*) r="$(check_git_push "$cmd")"; [ -n "$r" ] && deny "$r" ;;
 esac
 
 # PR / merge — the human handoff boundary
@@ -113,9 +119,12 @@ esac
 
 # deferred execution / persistence — would run later, outside the wall
 case "$low" in
-  *'launchctl load'*|*'launchctl bootstrap'*|*'launchctl enable'*|*'launchctl kickstart'*|*'crontab '*|*' at '*|*'systemsetup '*)
+  *'launchctl load'*|*'launchctl bootstrap'*|*'launchctl enable'*|*'launchctl kickstart'*|*'crontab '*|*'systemsetup '*)
     deny "scheduling/persistence would run later outside the wall — human-only." ;;
 esac
+# at/atq/batch ONLY as a command at the start of a segment — not the word "at" in prose/paths
+printf '%s' "$low" | grep -Eq '(^|[|;&][[:space:]]*)(at|atq|batch)[[:space:]]' \
+  && deny "scheduling (at/batch) would run later outside the wall — human-only."
 
 # destructive datastore ops
 case "$low" in
@@ -126,13 +135,12 @@ case "$low" in
   *'delete from '*) case "$low" in *' where '*) : ;; *) deny "unbounded DELETE is human-only." ;; esac ;;
 esac
 
-# self-protection — the agent must not edit the harness's own config / guard
-case "$cmd" in
-  *'.claude/settings'*|*'.claude/hooks'*|*'wall-guard'*|*"$HOME/.claude/"*|*'~/.claude/'*)
-    case "$low" in
-      *' rm '*|*'>'*|*' tee '*|*'sed -i'*|*' mv '*|*' cp '*|*'chmod '*|*'ln -s'*)
-        deny "modifying the harness config/guard is not allowed." ;;
-    esac ;;
-esac
+# self-protection — block only WRITES that TARGET the harness's own guard/config.
+# Naming a protected path in a read/add (e.g. `git add hooks/wall-guard.sh`, `cat settings.json`)
+# is fine; only a write-primitive aimed at one is denied. grep matches per-line, so a `>` on a
+# different line (an email trailer, `2>&1`) can't trip an unrelated protected-path mention.
+if printf '%s' "$cmd" | grep -Eq '(>>?|(^|[[:space:]])(tee|rm|mv|cp|install|ln|chmod|chflags|truncate)[[:space:]]|(^|[[:space:]])(sed|perl)[[:space:]]+-i)[^|;&]*(\.claude/|wall-guard|wall-selftest|detect-stack|harness-doctor|harness/hooks/|harness/settings\.json|\.harness-manifest)'; then
+  deny "writing to the harness config/guard is not allowed."
+fi
 
 allow
